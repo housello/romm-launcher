@@ -62,7 +62,7 @@ Build `release/RomM-Launcher.exe` with `npm run package`. `npm run release` also
 1. **Settings → Server**: URL, username/password (HTTP Basic) or a RomM client/API token. *Save & test.*
    The RomM account the launcher signs in with is shown at the right of the menu bar.
 2. **Settings → Emulators**: add one from a preset (RetroArch, Dolphin, PCSX2, DuckStation, PPSSPP,
-   RPCS3, Cemu, Ryujinx, Azahar, melonDS, mGBA, Flycast, xemu, Xenia, MAME, DOSBox, Custom),
+   RPCS3, Cemu, Ryujinx, Azahar, melonDS, mGBA, Flycast, Ymir, xemu, Xenia, MAME, DOSBox, Custom),
    or click **Detect RetroArch**. Adding a preset automatically maps it to the platforms it
    usually runs (only those with no emulator yet).
 3. **Settings → Platforms**: choose the emulator per platform, the libretro core
@@ -76,20 +76,26 @@ whether to **download** it or to **use one already on this PC** (pick its execut
 can download, from their official releases: RetroArch, Dolphin, PCSX2, DuckStation, PPSSPP,
 RPCS3, shadPS4, Vita3K, Cemu, Ryujinx (Ryubing), Azahar, melonDS, DeSmuME, mGBA, SameBoy, SkyEmu,
 Gearboy, gopher64, Snes9x, bsnes, Mesen, ares, BizHawk, Gearsystem, Geargrafx, Stella, openMSX,
-Flycast, xemu, Xenia Canary, MAME, Supermodel, FinalBurn Neo, DOSBox Staging and DOSBox-X.
+Flycast, Ymir, xemu, Xenia Canary, MAME, Supermodel, FinalBurn Neo, DOSBox Staging and DOSBox-X.
 
 **Nightly and preview builds** are listed as separate emulators, right after the stable one, and
 install into their own folder (`emulators\retroarch-nightly\`…), so both can be used side by side:
 RetroArch (Nightly, from the libretro buildbot), Dolphin (Development), PCSX2 (Nightly),
 DuckStation (Preview), shadPS4 (Nightly), Ryujinx/Ryubing (Canary), Azahar (Pre-release),
-bsnes (Nightly) and xemu (Nightly). Each updates on its own channel. **Download cores** works for
+bsnes (Nightly), xemu (Nightly) and Ymir (Nightly). Each updates on its own channel. **Download cores** works for
 either RetroArch and puts the cores in that RetroArch's `cores` folder. An emulator you added
 yourself that has such a channel offers both: **Update with releases** or **Update with nightly builds**.
 
 - A download goes to `emulators\<name>\` next to the exe (Settings → Storage changes the folder),
   is added to your emulators and assigned to your platforms that have no emulator yet. Where the
-  emulator supports it (Dolphin, PCSX2, DuckStation, Cemu, Ryujinx, Azahar, Xenia), it is set to
+  emulator supports it (Dolphin, PCSX2, DuckStation, Cemu, Ryujinx, Azahar, Xenia, Ymir), it is set to
   keep its settings in its own folder.
+- **Ymir** (Sega Saturn) starts with `-p "{emuDir}"`, so its profile (settings, saves, and the
+  BIOS, which goes in `roms\ipl\` in its folder) stays next to it. Ymir normally keeps every game's
+  backup RAM in one shared file; with **RomM** save sync the launcher points it, for that launch only,
+  at the game's own `bup-int.bin` in the save folder, and puts your Ymir setting back when it closes.
+  That file is the same 32 KB image RetroArch's Saturn cores keep as `.srm`. With WebDAV or local sync,
+  Ymir's `state` and `backup` folders are synced as they are.
 - Its card shows the installed version, **Open folder**, and **Update** once a newer one is known.
   An update unpacks over the old version, so settings and saves in its folder stay; settings
   files already there (`.ini`, `.cfg`, `.conf`) are not replaced by the release's defaults. Close

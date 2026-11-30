@@ -20,6 +20,7 @@ import { resolvePath } from "./paths";
 import { gameEmulator, type GameEmulator } from "./gameEmulators";
 import { readZipFiles } from "./zip";
 import { describe, gameSaveDir, prepareSaves, pullSaves, pushSaves, type SyncContext } from "./saves";
+import { isYmir, pinYmirBackupRam } from "./ymir";
 
 export type LaunchEvent =
   | { romId: number; type: "progress"; label: string; received: number; total: number }
@@ -685,11 +686,17 @@ export async function launch(romId: number, emit: Emit, hooks: { onStart: () => 
   // before the emulator can open them. A sync problem never blocks the game.
   let saveCtx: SyncContext | null = null;
   let extraArgs: string[] = [];
+  // Settings changed for this launch only, put back when the emulator closes.
+  let restoreSettings: (() => Promise<void>) | null = null;
   // WebDAV and local sync whole emulator folders at the launcher's start and close, or on
   // demand, not around each game.
   if (!folderSyncOn()) try {
     const setup = await prepareSaves(emulator, mapping, game);
     extraArgs = setup.extraArgs;
+    // Ymir: this game's own backup RAM file, the one RomM syncs.
+    if (setup.ctx && isYmir(emulator)) {
+      restoreSettings = await pinYmirBackupRam(emulator, mapping.args?.trim() || emulator.args, join(gameSaveDir(game.platformSlug, romId), "bup-int.bin"));
+    }
     if (loadConfig().syncSaves && setup.ctx && isOffline()) {
       // Local saves are used as they are; they upload once RomM is back.
       saveCtx = setup.ctx;
@@ -738,6 +745,7 @@ export async function launch(romId: number, emit: Emit, hooks: { onStart: () => 
     });
     child.once("error", (error) => {
       running.delete(romId);
+      void restoreSettings?.().catch(() => undefined);
       reject(new LaunchError(`Could not start ${emulator.name}: ${error.message}`));
     });
   });
@@ -747,6 +755,7 @@ export async function launch(romId: number, emit: Emit, hooks: { onStart: () => 
     emit({ romId, type: "exited", code, seconds: Math.round((ended - started) / 1000) });
     recordSession(romId, started, ended);
     hooks.onExit();
+    void restoreSettings?.().catch((error) => console.warn("[launch] settings not restored:", error));
     if (saveCtx) void syncAfterExit(saveCtx, romId, emit);
     if (nativeSync) {
       void nativeAfterPlay(game)

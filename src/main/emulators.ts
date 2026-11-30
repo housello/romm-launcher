@@ -85,6 +85,13 @@ const SAVE_FOLDERS: Record<string, Preset["saveFolders"]> = {
   mame: [sf("nvram", ["nvram"]), sf("cfg", ["cfg"]), sf("sta", ["sta"])],
   supermodel: [sf("NVRAM", ["NVRAM"]), sf("Saves", ["Saves"])],
   fbneo: [sf("savestates", ["savestates"])],
+  // Portable (-p {emuDir}) first, then an installed profile. state: shared backup RAM, cartridge and clock;
+  // backup: per-game backup RAM files.
+  ymir: [
+    sf("state", ["state", "%APPDATA%\\StrikerX3\\Ymir\\state"]),
+    sf("backup", ["backup", "%APPDATA%\\StrikerX3\\Ymir\\backup"]),
+    sf("savestates", ["savestates", "%APPDATA%\\StrikerX3\\Ymir\\savestates"], false),
+  ],
   openmsx: [sf("persistent", [docs("openMSX", "persistent")])],
 };
 
@@ -151,6 +158,10 @@ export const PRESETS: Preset[] = [
     website: "https://openmsx.org", source: gh("openMSX/openMSX", "windows-vc-x64-bin\\.zip$") },
   { key: "flycast", name: "Flycast", exe: "flycast.exe", args: '"{rom}"', extractZip: false, platforms: ["dc", "naomi", "atomiswave"],
     website: "https://github.com/flyinghead/flycast", source: gh("flyinghead/flycast", "win64.*\\.zip$") },
+  // Sega Saturn. "-p {emuDir}" keeps its profile (settings, BIOS in roms\ipl, saves) in its own folder.
+  // RomM sync: each game gets its own backup RAM file in the launcher's save folder (ymir.ts).
+  { key: "ymir", name: "Ymir", exe: "ymir-sdl3\\.exe", args: '-p "{emuDir}" -f "{rom}"', extractZip: true, saveMode: "custom", savePattern: "{saveDir}/bup-int.bin", platforms: ["saturn"],
+    website: "https://github.com/ymir-emu/Ymir", source: gh("ymir-emu/Ymir", "^ymir-windows-x86_64-AVX2-v[\\d.]+\\.zip$") },
   { key: "xemu", name: "xemu", exe: "xemu.exe", args: '-full-screen -dvd_path "{rom}"', extractZip: true, platforms: ["xbox"],
     website: "https://xemu.app", source: gh("xemu-project/xemu", "^xemu-[\\d.]+-windows-x86_64\\.zip$") },
   { key: "xenia", name: "Xenia", exe: "xenia_canary.exe", args: '"{rom}"', extractZip: true, platforms: ["xbox360"],
@@ -183,6 +194,7 @@ const NIGHTLIES: Array<{ base: string; channel: string; source: EmulatorSource; 
   { base: "azahar", channel: "Pre-release", source: { kind: "github", repo: "azahar-emu/azahar", asset: "^azahar-windows-msvc-[\\d.]+(-rc\\d+)?\\.zip$", prerelease: true } },
   { base: "bsnes", channel: "Nightly", source: { kind: "github", repo: "bsnes-emu/bsnes", asset: "windows\\.zip$", prerelease: true } },
   { base: "xemu", channel: "Nightly", source: { kind: "github", repo: "xemu-project/xemu", asset: "^xemu-[\\d.]+-\\d+-g[0-9a-f]+-windows-x86_64\\.zip$", prerelease: true } },
+  { base: "ymir", channel: "Nightly", source: { kind: "github", repo: "ymir-emu/Ymir", asset: "^ymir-windows-x86_64-AVX2-v[\\d.]+-dev_[0-9a-f]+\\.zip$", prerelease: true } },
 ];
 for (const n of NIGHTLIES) {
   const at = PRESETS.findIndex((p) => p.key === n.base);

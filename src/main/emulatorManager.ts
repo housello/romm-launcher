@@ -53,7 +53,7 @@ async function getJson<T>(url: string): Promise<T> {
 /** A tag like "latest" or "continuous", or a commit hash, says nothing: use the build date. */
 function displayVersion(tag: string, date: string | undefined): string {
   // Also "preview", "pre-release", and tags carrying a commit hash ("Pre-release-shadPS4-2026-11-20-bf08ce9c…").
-  if (/^(latest|continuous|nightly|preview|pre-?release)$/i.test(tag) || /^(build-)?[0-9a-f]{7,40}$/i.test(tag) || /[0-9a-f]{40}/i.test(tag)) {
+  if (/^(latest|latest-nightly|continuous|nightly|preview|pre-?release)$/i.test(tag) || /^(build-)?[0-9a-f]{7,40}$/i.test(tag) || /[0-9a-f]{40}/i.test(tag)) {
     return date ? date.slice(0, 10) : tag;
   }
   // mame0289 → 0.289; release_0_9_13 → 0.9.13; dosbox-x-v2026.10.01 → 2026.10.01.
