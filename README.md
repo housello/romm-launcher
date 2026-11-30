@@ -116,6 +116,28 @@ takes you straight to its row in the Platforms tab.
 **Settings → Appearance** chooses the theme: **Auto** (follows Windows' light/dark mode and
 switches with it), **Light** or **Dark**. It applies immediately, including scrollbars and dialogs.
 
+### Firmware (BIOS) from RomM
+
+Firmware uploaded to RomM (a platform's **Firmware** tab) is put where the emulator looks for it.
+
+- **Before each launch**, the launcher checks what the game's emulator needs for its platform and
+  downloads what is missing and RomM has. A notice says what was added, or what is still missing
+  and RomM does not have either.
+- **Settings → Emulators → Check firmware…** shows, for every platform the emulator is assigned to,
+  each file it needs, whether it is on this PC, and which RomM file would supply it.
+  **Get missing from RomM** fetches them.
+- **RetroArch**: each core's own list of firmware (libretro's core info) says which files go where
+  in RetroArch's `system` folder (`system_directory` in retroarch.cfg, if changed). RomM files are
+  matched by checksum, using libretro's BIOS database, so a file uploaded under another name is
+  still recognised; otherwise by file name.
+- **Standalone**: PCSX2 and DuckStation (`bios\`), Ymir (`roms\ipl\` in its profile) get every
+  firmware file RomM has for the platform, since they pick the right one themselves; Flycast gets
+  `dc_boot.bin` and `dc_flash.bin` in `data\`. Others (keys, installable firmware for PS3, Vita or
+  Switch) are left to the emulator's own setup.
+- A file already there is **never replaced**, every download is checked against RomM's checksum,
+  and nothing is sent from this PC to RomM. Default folders are used: if you moved an emulator's
+  BIOS folder, put files there yourself.
+
 ### Argument placeholders
 
 | Placeholder | Value |

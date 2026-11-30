@@ -19,6 +19,7 @@ import { mediaFolder, mediaOf, openMedia, saveMedia } from "./media";
 import { nativeSaveInfo } from "./nativeSaves";
 import { guessList, listXmlFromExe, mameExes, softwareLists } from "./mameSources";
 import { presetOf, syncFoldersOf, localPathOf, storedFolderPath, saveStore } from "./folderSync";
+import { fetchFirmware, firmwareStatus, platformsOf } from "./firmware";
 import { cancel, resolveDownloadChoice, verifyDownloads, openEmulator, resolveConflicts, syncAllFolders, folderSyncOn, resolveFileChoice, syncNow, install, launch, LaunchError, resolveEmulator, runningGames, setLaunchFile, uninstall, type LaunchEvent } from "./launcher";
 
 // Test data folder: ROMM_LAUNCHER_DATA keeps settings elsewhere. The packaged launcher keeps
@@ -543,6 +544,19 @@ function registerIpc(): void {
     const defaults = new Set((presetOf(e)?.saveFolders ?? []).map((d) => d.name));
     return [e.id, syncFoldersOf(e).map((f) => ({ ...f, local: localPathOf(e, f), exists: existsSync(localPathOf(e, f)), custom: !defaults.has(f.name) }))];
   })));
+  // Firmware: what an emulator needs for the platforms it is assigned to, and fetching it from RomM.
+  const fwEmulator = (id: string) => {
+    const e = loadConfig().emulators.find((x) => x.id === id);
+    if (!e) throw new Error("Unknown emulator");
+    return e;
+  };
+  handle("firmware:status", (id: string) => firmwareStatus(fwEmulator(String(id)), platformsOf(String(id))));
+  handle("firmware:fetch", async (id: string) => {
+    const e = fwEmulator(String(id));
+    const statuses = await firmwareStatus(e, platformsOf(e.id));
+    const result = await fetchFirmware(statuses.filter((s) => !s.present || s.anyName));
+    return { ...result, statuses: await firmwareStatus(e, platformsOf(e.id)) };
+  });
   handle("saves:testWebdav", async () => {
     const { dav, base } = saveStore();
     await dav.check(base);

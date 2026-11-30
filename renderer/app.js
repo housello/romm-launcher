@@ -2155,6 +2155,57 @@ function managedLine(e) {
       ${adopted ? `<button data-emu-release="${esc(e.id)}" title="Stop updating it; its files stay as they are">Stop updating</button>` : ""}`}</div>`;
 }
 
+/**
+ * Firmware for one emulator: what its platforms need, what is on this PC, what RomM can
+ * supply; one button fetches the missing files.
+ */
+async function openFirmwareDialog(emulatorId, name) {
+  const box = $("#chooser");
+  const close = () => { box.hidden = true; box.innerHTML = ""; };
+  const row = (s) => {
+    const state = s.present ? '<span style="color:var(--ok)">✓ on this PC</span>'
+      : s.available.length ? `<span>RomM has ${s.available.map((a) => esc(a.fileName) + (a.verified ? " ✓" : "")).join(", ")}</span>`
+      : s.optional ? '<span class="muted">missing (optional)</span>' : '<span style="color:var(--danger)">missing, not in RomM</span>';
+    const extra = s.anyName && s.present && s.available.length ? ` <span class="muted">· RomM has ${s.available.length} more</span>` : "";
+    return `<div class="conflict"><div class="lbl" title="${esc(s.dest)}">${esc(s.label)} <span class="muted">${esc(s.slug)}</span></div>
+      <div class="muted" style="font-size:12px">${esc(s.dest)}</div><div>${state}${extra}</div></div>`;
+  };
+  const draw = (statuses, note = "") => {
+    const fetchable = statuses.some((s) => s.available.length && (!s.present || s.anyName));
+    box.innerHTML = `<div class="box" role="dialog" aria-modal="true" style="max-width:760px">
+      <h2>Firmware — ${esc(name)}</h2>
+      <div class="msg">${statuses.length ? "For the platforms this emulator is assigned to (Settings → Platforms). Files come from each platform's firmware in RomM; files already here are never replaced."
+        : "Nothing known to check: this emulator either needs no firmware for its platforms, or keeps it somewhere the launcher does not know. RetroArch cores list theirs; for standalone emulators PCSX2, DuckStation, Ymir and Flycast are known."}</div>
+      <div class="list">${statuses.map(row).join("")}</div>
+      ${note ? `<div class="msg">${note}</div>` : ""}
+      <div class="foot"><button data-x>Close</button>${fetchable ? '<button class="primary" data-ok>Get missing from RomM</button>' : ""}</div></div>`;
+  };
+  box.hidden = false;
+  box.innerHTML = '<div class="box"><h2>Firmware</h2><div class="msg">Checking…</div></div>';
+  try {
+    draw(await api("firmware:status", emulatorId));
+  } catch (error) {
+    box.innerHTML = `<div class="box"><h2>Firmware</h2><div class="msg">${esc(error.message)}</div><div class="foot"><button data-x>Close</button></div></div>`;
+  }
+  box.onclick = async (e) => {
+    if (e.target.matches("[data-x]") || e.target === box) return close();
+    if (!e.target.matches("[data-ok]")) return;
+    e.target.disabled = true;
+    e.target.textContent = "Downloading…";
+    try {
+      const r = await api("firmware:fetch", emulatorId);
+      const lines = [];
+      if (r.placed.length) lines.push(`Added: ${r.placed.map(esc).join("<br>")}`);
+      if (r.errors.length) lines.push(`<span style="color:var(--danger)">${r.errors.map(esc).join("<br>")}</span>`);
+      if (r.stillMissing.length) lines.push(`Still missing: ${r.stillMissing.map(esc).join(", ")}`);
+      draw(r.statuses, lines.join("<br>") || "Nothing to add.");
+    } catch (error) {
+      toast(error.message, "error");
+      e.target.disabled = false;
+    }
+  };
+}
+
 /** An emulator card's WebDAV / local save folders: one checkbox each, and Add folder. */
 function syncFoldersHtml(e, folders) {
   const list = folders?.[e.id] ?? [];
@@ -2193,6 +2244,7 @@ async function renderEmulators() {
         <label>Arguments</label><input data-f="args" value="${esc(e.args)}">
         <label></label>${placeholderHelp()}
         <label></label><label><input type="checkbox" data-f="extractZip" ${e.extractZip ? "checked" : ""}> Extract .zip games before launching</label>
+        <label>Firmware</label><div class="row"><button data-fw="${esc(e.id)}" title="BIOS files this emulator needs for its platforms, and which RomM can supply">Check firmware…</button></div>
         ${webdav ? syncFoldersHtml(e, folders) : ""}
         <label ${webdav ? "hidden" : ""}>Save sync</label>
         <select data-f="saveMode" ${webdav ? "hidden" : ""}>
@@ -2250,6 +2302,8 @@ async function renderEmulators() {
       const path = await api("dialog:pickExe");
       if (path) { $('[data-f="path"]', box).value = path; await commit(); }
     }
+    const fw = e.target.closest("[data-fw]")?.dataset.fw;
+    if (fw) return openFirmwareDialog(fw, $('[data-f="name"]', box)?.value ?? "");
     const update = e.target.closest("[data-emu-update]")?.dataset.emuUpdate;
     if (update) return installFromCatalog(update);
     const folder = e.target.closest("[data-emu-folder]")?.dataset.emuFolder;

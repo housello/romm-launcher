@@ -21,6 +21,7 @@ import { gameEmulator, type GameEmulator } from "./gameEmulators";
 import { readZipFiles } from "./zip";
 import { describe, gameSaveDir, prepareSaves, pullSaves, pushSaves, type SyncContext } from "./saves";
 import { isYmir, pinYmirBackupRam } from "./ymir";
+import { firmwareBeforeLaunch } from "./firmware";
 
 export type LaunchEvent =
   | { romId: number; type: "progress"; label: string; received: number; total: number }
@@ -671,6 +672,16 @@ export async function launch(romId: number, emit: Emit, hooks: { onStart: () => 
     putInstalled(game);
   }
   const romPath = join(game.dir, game.launchFile);
+  // Firmware: what the emulator is missing for this platform and RomM has comes down first.
+  if (!native && !isOffline()) {
+    emit({ romId, type: "progress", label: "Checking firmware…", received: 0, total: 0 });
+    const fw = await firmwareBeforeLaunch(emulator, mapping, game.platformSlug);
+    if (fw?.placed.length) emit({ romId, type: "notice", message: `Firmware added from RomM: ${fw.placed.join(", ")}`, level: "ok" });
+    if (fw?.errors.length) emit({ romId, type: "notice", message: `Firmware not added: ${fw.errors.join("; ")}`, level: "error" });
+    if (fw?.stillMissing.length) {
+      emit({ romId, type: "notice", message: `${emulator.name} may need firmware that RomM does not have for this platform: ${fw.stillMissing.join(", ")}. Upload it to RomM (the platform's Firmware tab) or put it in place yourself.`, level: "error" });
+    }
+  }
   // Native games with WebDAV / local save sync: what changed in their folder is their save (nativeSaves.ts).
   const nativeSync = native && folderSyncOn();
   if (nativeSync) {
