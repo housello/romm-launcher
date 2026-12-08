@@ -100,8 +100,9 @@ button:disabled { opacity: .5; cursor: default; }
 
 /* main */
 #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-#toolbar { display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
-#toolbar h1 { font-size: 20px; margin: 0; }
+#toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+#toolbar h1 { font-size: 20px; margin: 0; white-space: nowrap; }
+#view-count { white-space: nowrap; }
 .spacer { flex: 1; }
 #content, #settings, #about { flex: 1; overflow-y: auto; padding: 20px 22px; }
 #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card), 1fr)); gap: 18px; }
@@ -116,6 +117,7 @@ button:disabled { opacity: .5; cursor: default; }
 }
 .card .cover img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
 .card .cover:has(img) { padding: 0; }
+.card.selected .cover { outline: 2px solid var(--accent-2); }
 .card:hover .cover { transform: translateY(-3px); outline: 2px solid var(--accent); }
 .card .title { margin-top: 7px; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -129,10 +131,10 @@ button:disabled { opacity: .5; cursor: default; }
 .card .bar { position: absolute; left: 6px; right: 6px; bottom: 46px; height: 5px; background: #0009; border-radius: 3px; overflow: hidden; }
 .card .bar i { display: block; height: 100%; background: var(--accent); }
 
-/* detail drawer */
+/* detail panel: a docked column right of the games, like the sidebar on the left */
 .drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; width: min(620px, 92vw); background: var(--panel);
-  border-left: 1px solid var(--line); box-shadow: -10px 0 40px var(--shadow-strong); overflow-y: auto; z-index: 10;
+  position: relative; width: clamp(380px, 34vw, 560px); flex-shrink: 0; background: var(--panel);
+  border-left: 1px solid var(--line); overflow-y: auto;
 }
 .drawer .close { position: absolute; top: 12px; right: 12px; background: transparent; border: 0; font-size: 22px; color: var(--muted); }
 .detail-head { display: flex; gap: 20px; padding: 26px 26px 10px; }

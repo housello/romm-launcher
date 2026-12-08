@@ -177,8 +177,9 @@ with spaces are safe as long as the template quotes them. `.bat`/`.cmd` wrappers
   the launcher's own detail panel, not the RomM web page.
 - **Sidebar**: Home, All games, Downloaded and Collections stay in place; only the platform
   list scrolls.
-- **Detail panel**: clicking a game opens it; a click anywhere outside it (or Esc) closes it,
-  and clicking another game shows that one instead.
+- **Detail panel**: clicking a game opens it as a column on the right, next to the games (the
+  grid makes room, so no game is covered). Clicking another game shows that one instead, and the
+  game shown is outlined. ✕ or Esc closes it.
 - **Full screen**: F11 or *⛶ Full screen* in the menu bar; Esc leaves it. In full screen, *✕ Exit* (top right) closes the launcher, which starts
   the way you left it.
 - **Play with…** next to Play starts a game with another emulator (and, for RetroArch, another

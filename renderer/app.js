@@ -842,6 +842,7 @@ function cardClick(e) {
   }
   const card = e.target.closest(".card");
   if (card) {
+    markSelected(card);
     const item = state.items?.get(Number(card.dataset.id));
     openDetail((item?.versions?.length > 1 && lastVersionOf(item.versions)) || Number(card.dataset.id));
   }
@@ -982,21 +983,6 @@ document.addEventListener("keydown", (e) => {
     if (!$("#detail").hidden) closeDetail();
     else if (state.fullscreen) toggleFullscreen(false);
   }
-});
-
-// A click outside the details pane closes it. Clicks on cards open another game
-// instead, and dialogs, toasts and a text selection dragged out of the pane leave it open.
-let pressedInDetail = false;
-document.addEventListener("pointerdown", (e) => {
-  pressedInDetail = !!e.target.closest?.("#detail");
-}, true);
-document.addEventListener("click", (e) => {
-  if ($("#detail").hidden || pressedInDetail) return;
-  const t = e.target;
-  // a button re-rendered by its own click is no longer in the page
-  if (!(t instanceof Element) || !document.contains(t)) return;
-  if (t.closest("#detail, #chooser, #toasts, .card")) return;
-  closeDetail();
 });
 
 /** Full screen on or off (or the other way round); remembered for the next start. */
@@ -1636,6 +1622,13 @@ async function openDetail(id) {
 function closeDetail() {
   state.detailId = null;
   $("#detail").hidden = true;
+  markSelected(null);
+}
+
+/** Outlines the card whose details are shown in the docked panel. */
+function markSelected(card) {
+  for (const c of $$(".card.selected")) c.classList.remove("selected");
+  card?.classList.add("selected");
 }
 
 function renderDetail() {
