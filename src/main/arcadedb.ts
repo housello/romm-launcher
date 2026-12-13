@@ -86,6 +86,12 @@ export async function lookup(name: string, withMedia: boolean): Promise<CacheEnt
   return entry;
 }
 
+/** What the cache holds for a set: its data, null for a set they don't know, undefined when never asked. */
+export function cachedInfo(name: string): Record<string, any> | null | undefined {
+  const entry = loadCache()[name.toLowerCase()];
+  return entry ? entry.info : undefined;
+}
+
 /** The history text with the copyright line Arcade Database asks to show under it. */
 function historyText(info: Record<string, any>): string {
   const text = String(info.history ?? "").replace(/\r\n/g, "\n").trim();

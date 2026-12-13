@@ -11,6 +11,7 @@ the collection. The only things stored locally are:
 - `credentials.dat`: the password / token, encrypted with Windows' data protection (not readable text)
 - `installed.json`: the games you downloaded
 - `last-versions.json`: the version of each game you played last
+- `arcade-index.json`: what MAME's machine list says about each arcade set, for the arcade filters (only once you read it)
 - `image-cache/`: cover art, so revisits are instant
 - the downloaded games themselves (default `roms\<platform>\` next to the exe, configurable per platform)
 
@@ -233,6 +234,15 @@ with spaces are safe as long as the template quotes them. `.bat`/`.cmd` wrappers
   missing files) and searchable lists filled from your library (genres, franchises, series,
   companies, developers, publishers, players, age ratings, regions, languages, your status,
   tags). Filters stay on when you switch platform; **Clear all** resets them.
+  On arcade platforms the panel also has **arcade filters**, applied by the launcher (see
+  [Arcade filters](#arcade-filters)).
+- **Selecting several games**: Ctrl+click picks a game, Shift+click a range, and the round box
+  on a cover does the same (Ctrl+A picks every game shown; Esc or a plain click clears the
+  selection). A bar at the bottom then changes all of them at once: **Emulator…** (the
+  emulator and core they start with, or back to their platform's), **Add to collection…**,
+  **Remove from this collection**, **Favourite** / **Remove from favourites**, **Download** (one
+  after another) and **Delete downloads**. A card with several versions counts as all of them.
+  Works in the covers and in the details table.
 - **Collections**: the **Collections** entry in the sidebar shows all your RomM collections as
   cards (cover, game count, private/public); click one to browse its games, use
   **+ New collection** to create one, and ✕ on your own collections to delete one (its games
@@ -430,6 +440,37 @@ XML or DAT (`mame -listxml`, or the DAT that came with your ROM set), e.g. `sf2`
 
 Names change for every user of the server, and a later RomM *Update metadata* scan may replace
 them with the metadata provider's titles. Renaming needs an account allowed to edit games.
+
+### Arcade filters
+
+On an arcade platform (MAME, FBNeo, Neo Geo, CPS, NAOMI… by its slug, or because its emulator
+is MAME or FBNeo), the Filters panel has an **Arcade** section under RomM's filters. RomM does
+not store these details, so the launcher filters: with an arcade filter on, the view loads
+every page and shows the games that match.
+
+- **Parent / clone** (Parent, Clone, BIOS) and **Driver** (MAME's source file, e.g.
+  `capcom/cps1.cpp`) are always in view.
+- **More arcade filters**: emulation status, imperfect or missing features (protection, sound,
+  graphics…), save states, players, controls (joystick 4/8-way, trackball, light gun, dial,
+  paddle, pedal…), buttons, screen orientation, display type (raster, vector, LCD), number of
+  screens, resolution, refresh rate, sound (mono, stereo), what the set needs besides itself
+  (its BIOS, a CHD, samples), cabinet (mechanical, cocktail), year, manufacturer and CPU. From
+  Arcade Database: genre, series, languages and player modes.
+
+Each value shows how many games have it. Within one filter any ticked value matches; with
+several filters a game must match all of them.
+
+The data comes from **MAME's machine list**, read once and kept on this PC
+(`arcade-index.json`): **Read from MAME** asks the MAME in Settings → Emulators
+(`mame -listxml`, cached until MAME changes), or **Choose a MAME XML / DAT…** reads a file.
+Read it again after updating MAME. Sets are matched by file name (`sf2.zip` → `sf2`).
+**Ask Arcade Database about N more sets** adds genre, series and languages for the platform's
+sets it was not asked about yet, one request at a time and kept in `arcadedb-cache.json`
+(the same cache as below); nothing is written to RomM.
+
+A RomM server with the Arcade Database metadata provider (RomM 5.6 and later) sends that data
+with each game; the launcher uses it when it is there, so no questions are needed for those
+games. Genre, series, companies and players then also appear in RomM's own filters.
 
 ### Details, artwork and history from Arcade Database
 

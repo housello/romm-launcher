@@ -37,7 +37,7 @@ export interface FileFeatures {
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-const decode = (s: string) =>
+export const decode = (s: string) =>
   s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => {
     if (e[0] === "#") return String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
     return ENTITIES[e.toLowerCase()] ?? m;
@@ -45,22 +45,23 @@ const decode = (s: string) =>
 
 const SUPPORTED: Record<string, string> = { yes: "good", partial: "imperfect", no: "preliminary" };
 
-const attr = (tag: string, name: string) => {
+export const attr = (tag: string, name: string) => {
   const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*"([^"]*)"`));
   return m ? decode(m[1]!) : "";
 };
-const child = (block: string, name: string) => {
+export const child = (block: string, name: string) => {
   const m = block.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`));
   return m ? decode(m[1]!.trim()) : "";
 };
 
+/** One <machine>/<game>/<software> entry: its tag name, opening tag and inner XML. */
+export type MameVisit = (tagName: string, open: string, body: string) => void;
+
 /**
- * Read the entries for `wanted` short names (lower-case) out of a MAME XML/DAT.
- * Streams the file; memory stays proportional to the matches, not the file.
+ * Stream every entry of a MAME XML/DAT (or software list) to `visit`.
+ * Memory stays proportional to one entry, not the file. Returns the number of entries.
  */
-export async function readMameXml(path: string, wanted: Set<string>, onProgress?: (fraction: number) => void): Promise<{ entries: Map<string, MameEntry>; machines: number; features: FileFeatures }> {
-  const entries = new Map<string, MameEntry>();
-  const features: FileFeatures = { device: false, mechanical: false, driverStatus: false };
+export async function streamMameXml(path: string, visit: MameVisit, onProgress?: (fraction: number) => void): Promise<number> {
   let machines = 0;
   let buffer = "";
   let read = 0;
@@ -88,28 +89,7 @@ export async function readMameXml(path: string, wanted: Set<string>, onProgress?
         break;
       }
       machines++;
-      const name = attr(open, "name").toLowerCase();
-      if (name && wanted.has(name)) {
-        const body = buffer.slice(start.lastIndex, close);
-        const status = body.match(/<driver\s[^>]*\bstatus\s*=\s*"([^"]*)"/);
-        // A software list says how well an entry runs with supported="yes|partial|no" (absent = yes).
-        const supported = tagName === "software" ? SUPPORTED[attr(open, "supported") || "yes"] ?? "" : "";
-        entries.set(name, {
-          description: child(body, "description"),
-          year: child(body, "year"),
-          manufacturer: child(body, "manufacturer") || child(body, "publisher"),
-          cloneof: attr(open, "cloneof"),
-          isbios: attr(open, "isbios") === "yes",
-          isdevice: attr(open, "isdevice") === "yes",
-          ismechanical: attr(open, "ismechanical") === "yes",
-          runnable: attr(open, "runnable") !== "no",
-          driverStatus: status ? status[1]!.toLowerCase() : supported,
-        });
-      }
-      // Whole-file features, from every entry (not only the matched ones).
-      if (/\sisdevice\s*=/.test(open)) features.device = true;
-      if (/\sismechanical\s*=/.test(open)) features.mechanical = true;
-      if (!features.driverStatus && (tagName === "software" || buffer.slice(start.lastIndex, close).includes("<driver "))) features.driverStatus = true;
+      visit(tagName, open, buffer.slice(start.lastIndex, close));
       consumed = close + tagName.length + 3;
       start.lastIndex = consumed;
     }
@@ -140,6 +120,39 @@ export async function readMameXml(path: string, wanted: Set<string>, onProgress?
     stream.on("error", reject);
   });
   if (machines === 0) throw new Error("No <machine>, <game> or <software> entries found: is this a MAME XML / DAT or a software list?");
+  return machines;
+}
+
+/**
+ * Read the entries for `wanted` short names (lower-case) out of a MAME XML/DAT.
+ * Streams the file; memory stays proportional to the matches, not the file.
+ */
+export async function readMameXml(path: string, wanted: Set<string>, onProgress?: (fraction: number) => void): Promise<{ entries: Map<string, MameEntry>; machines: number; features: FileFeatures }> {
+  const entries = new Map<string, MameEntry>();
+  const features: FileFeatures = { device: false, mechanical: false, driverStatus: false };
+  const machines = await streamMameXml(path, (tagName, open, body) => {
+    const name = attr(open, "name").toLowerCase();
+    if (name && wanted.has(name)) {
+      const status = body.match(/<driver\s[^>]*\bstatus\s*=\s*"([^"]*)"/);
+      // A software list says how well an entry runs with supported="yes|partial|no" (absent = yes).
+      const supported = tagName === "software" ? SUPPORTED[attr(open, "supported") || "yes"] ?? "" : "";
+      entries.set(name, {
+        description: child(body, "description"),
+        year: child(body, "year"),
+        manufacturer: child(body, "manufacturer") || child(body, "publisher"),
+        cloneof: attr(open, "cloneof"),
+        isbios: attr(open, "isbios") === "yes",
+        isdevice: attr(open, "isdevice") === "yes",
+        ismechanical: attr(open, "ismechanical") === "yes",
+        runnable: attr(open, "runnable") !== "no",
+        driverStatus: status ? status[1]!.toLowerCase() : supported,
+      });
+    }
+    // Whole-file features, from every entry (not only the matched ones).
+    if (/\sisdevice\s*=/.test(open)) features.device = true;
+    if (/\sismechanical\s*=/.test(open)) features.mechanical = true;
+    if (!features.driverStatus && (tagName === "software" || body.includes("<driver "))) features.driverStatus = true;
+  }, onProgress);
   return { entries, machines, features };
 }
 
@@ -165,7 +178,7 @@ export interface RenameRow {
   clone: boolean;
 }
 
-interface RawRom {
+export interface RawRom {
   id: number;
   name: string | null;
   fs_name: string;
@@ -173,7 +186,7 @@ interface RawRom {
 }
 
 /** Every game of a platform (ids, names, file names), paging through the API. */
-async function platformRoms(platformId: number, onProgress?: (done: number, total: number) => void): Promise<RawRom[]> {
+export async function platformRoms(platformId: number, onProgress?: (done: number, total: number) => void): Promise<RawRom[]> {
   const out: RawRom[] = [];
   const limit = 500;
   for (let offset = 0; ; offset += limit) {
@@ -188,7 +201,7 @@ async function platformRoms(platformId: number, onProgress?: (done: number, tota
   return out;
 }
 
-const shortName = (rom: RawRom) => (rom.fs_name_no_ext || basename(rom.fs_name, extname(rom.fs_name))).trim().toLowerCase();
+export const shortName = (rom: RawRom) => (rom.fs_name_no_ext || basename(rom.fs_name, extname(rom.fs_name))).trim().toLowerCase();
 
 /** Groups of MAME tags that can be appended to names, e.g. "(Parent) (Working)". */
 export type TagGroup = "kind" | "mechanical" | "status";

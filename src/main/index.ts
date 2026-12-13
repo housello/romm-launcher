@@ -13,7 +13,8 @@ import { checkForUpdate, cleanUpUpdate, installUpdate, type UpdateInfo } from ".
 import { adoptEmulator, checkEmulatorUpdates, installCores, installEmulator, managedFolder, releaseEmulator } from "./emulatorManager";
 import { lastVersions, rememberVersion } from "./lastVersions";
 import { applyRenames, buildPlan, undoInfo, undoLast } from "./mame";
-import { setGameEmulator, type GameEmulator } from "./gameEmulators";
+import { setGameEmulator, setGameEmulators, type GameEmulator } from "./gameEmulators";
+import { arcadeFacets, arcadeIndexInfo, buildArcadeIndex, fetchAdbForPlatform } from "./arcadeIndex";
 import { applyArcadeDb, type AdbOptions } from "./arcadedb";
 import { mediaFolder, mediaOf, openMedia, saveMedia } from "./media";
 import { nativeSaveInfo } from "./nativeSaves";
@@ -412,14 +413,14 @@ function registerIpc(): void {
   });
   handle("collections:addRoms", (id: number, romIds: number[]) => collectionRoms("POST", id, romIds));
   // ★ Favourite: RomM keeps favourites in a collection of yours flagged is_favorite.
-  handle("collections:setFavorite", async (romId: number, on: boolean) => {
+  handle("collections:setFavorite", async (romId: number | number[], on: boolean) => {
     const [list, me] = await Promise.all([apiGet<any[]>("/api/collections"), apiGet<{ id?: number }>("/api/users/me")]);
     let fav = list.find((c) => c.is_favorite && (me.id === undefined || c.user_id === undefined || c.user_id === me.id));
     if (!fav) {
       if (!on) return false;
       fav = await createCollection("Favourites", false, true);
     }
-    await collectionRoms(on ? "POST" : "DELETE", fav.id, [romId]);
+    await collectionRoms(on ? "POST" : "DELETE", fav.id, Array.isArray(romId) ? romId : [romId]);
     return !!on;
   });
   handle("collections:removeRoms", (id: number, romIds: number[]) => collectionRoms("DELETE", id, romIds));
@@ -511,6 +512,12 @@ function registerIpc(): void {
   handle("game:setEmulator", (id: number, choice: unknown) => {
     setGameEmulator(Number(id), gameChoice(choice));
     return true;
+  });
+  // The same emulator (or the platform's again, null) for several games.
+  handle("games:setEmulator", (ids: unknown, choice: unknown) => {
+    const list = (Array.isArray(ids) ? ids : []).map(Number).filter((x) => Number.isInteger(x));
+    setGameEmulators(list, gameChoice(choice));
+    return list.length;
   });
   handle("game:install", async (id: number) => {
     const r = await apiGet<any>(`/api/roms/${id}`);
@@ -691,6 +698,17 @@ function registerIpc(): void {
     return { lists, guess: guessList(Array.isArray(slugs) ? slugs.map(String) : [], lists) };
   });
   handle("tools:mameUndo", () => undoLast(loadConfig().serverUrl, toolProgress));
+
+  // ---- Arcade filters: MAME's machine list and Arcade Database, per romset
+  handle("arcade:info", () => arcadeIndexInfo());
+  handle("arcade:buildFromExe", async (id: string) => {
+    const xml = await listXmlFromExe(String(id), toolProgress);
+    const exe = mameExes().find((e) => e.id === String(id));
+    return buildArcadeIndex(xml, `${exe?.name ?? "MAME"} (-listxml)`, toolProgress);
+  });
+  handle("arcade:buildFromFile", (path: string) => buildArcadeIndex(String(path), String(path).split(/[\\/]/).pop() ?? "MAME XML", toolProgress));
+  handle("arcade:facets", (platformId: number, slug: string, refresh: boolean) => arcadeFacets(Number(platformId), String(slug ?? ""), !!refresh, toolProgress));
+  handle("arcade:fetchAdb", (platformId: number) => fetchAdbForPlatform(Number(platformId), toolProgress));
   handle("open:external", (url: string) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
   });

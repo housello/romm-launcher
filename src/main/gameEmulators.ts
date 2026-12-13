@@ -30,8 +30,15 @@ export function gameEmulator(romId: number): GameEmulator | null {
 
 /** Remember an emulator for a game, or forget it (null) so the platform's applies again. */
 export function setGameEmulator(romId: number, choice: GameEmulator | null): void {
+  setGameEmulators([romId], choice);
+}
+
+/** The same choice for several games at once (one write). */
+export function setGameEmulators(romIds: number[], choice: GameEmulator | null): void {
   const all = readAll();
-  if (choice) all[String(romId)] = { emulatorId: choice.emulatorId, ...(choice.core ? { core: choice.core } : {}) };
-  else delete all[String(romId)];
+  for (const romId of romIds) {
+    if (choice) all[String(romId)] = { emulatorId: choice.emulatorId, ...(choice.core ? { core: choice.core } : {}) };
+    else delete all[String(romId)];
+  }
   writeFileSync(file(), JSON.stringify(all, null, 1));
 }

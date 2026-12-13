@@ -393,6 +393,7 @@ function setView(view, search = "") {
     view = { kind: "installed", title: "Downloaded" };
     search = "";
   }
+  if (view.kind !== "platform" || view.id !== arcade.platformId) resetArcade(false);
   state.view = view;
   // Each view starts unfiltered, unless the sidebar search sent us here.
   state.search = search;
@@ -430,6 +431,9 @@ function reload() {
   state.tableSort = null;
   state.tableFilters = {};
   state.items = new Map(); // id -> list item, for the version chooser
+  state.picked.clear();
+  pickAnchor = null;
+  renderBulkBar();
   $("#grid").innerHTML = "";
   $("#empty").hidden = true;
   $("#view-count").textContent = "";
@@ -470,7 +474,8 @@ async function loadMore() {
   const params = {
     offset: favFirst ? state.phaseOffset : state.offset,
     // The table sorts and filters the whole view, so it loads it in big pages, one after another.
-    limit: tableMode() ? 500 : state.config.pageSize || 60,
+    // So do arcade filters: they are applied here, to every game of the view.
+    limit: tableMode() || arcadeActive() ? 500 : state.config.pageSize || 60,
     search: state.search,
     orderBy,
     orderDir,
@@ -514,10 +519,12 @@ async function loadMore() {
       state.done = page.items.length === 0 || state.offset >= page.total;
     }
     // Fold versions client-side too, for servers that ignore group_by_meta_id.
+    const filtering = arcadeActive();
     const fresh = page.items.filter((item) => {
       if (state.seen.has(item.id)) return false;
       state.seen.add(item.id);
       for (const v of item.versions) state.seen.add(v.id);
+      if (filtering && !passesArcade(item)) return false;
       state.items.set(item.id, item);
       return true;
     });
@@ -528,8 +535,8 @@ async function loadMore() {
     } else {
       $("#grid").insertAdjacentHTML("beforeend", fresh.map(cardHtml).join(""));
     }
-    if (!tableMode()) $("#view-count").textContent = `${state.total} games`;
-    if (state.done && state.offset === 0) showEmpty(state.search || activeFilterCount() ? "No games match your search and filters." : "Nothing here.");
+    if (!tableMode()) $("#view-count").textContent = filtering ? `${state.shown.toLocaleString()}${state.done ? "" : "…"} of ${state.total.toLocaleString()} games` : `${state.total} games`;
+    if (state.done && (state.offset === 0 || (filtering && state.shown === 0))) showEmpty(state.search || activeFilterCount() ? "No games match your search and filters." : "Nothing here.");
   } catch (error) {
     if (gen !== state.gen) return;
     if (firstPage) {
@@ -546,7 +553,7 @@ async function loadMore() {
     }
   }
   // The new page may not fill the screen (or the user kept scrolling meanwhile).
-  if (gen === state.gen && !state.error) setTimeout(tableMode() ? loadMore : maybeLoadMore, 0); // not rAF: paused while the window is hidden
+  if (gen === state.gen && !state.error) setTimeout(tableMode() || arcadeActive() ? loadMore : maybeLoadMore, 0); // not rAF: paused while the window is hidden
 }
 
 /** Load the next page when the end of the list is near. One measure, checked on every scroll. */
@@ -575,7 +582,7 @@ function renderListFoot() {
     foot.innerHTML = "";
     return;
   }
-  const counted = state.total ? `Loaded ${Math.min(state.offset, state.total).toLocaleString()} of ${state.total.toLocaleString()}` : "";
+  const counted = state.total ? `Loaded ${Math.min(state.offset, state.total).toLocaleString()} of ${state.total.toLocaleString()}${arcadeActive() ? ` · ${state.shown.toLocaleString()} match the arcade filters` : ""}` : "";
   if (state.loading && state.offset > 0) foot.innerHTML = `<span class="muted">${counted} · Loading…</span>`;
   else if (state.error) foot.innerHTML = `<span style="color:var(--danger)">Could not load more games: ${esc(state.error)}</span> <button id="foot-retry">Retry</button>`;
   else if (!state.done) foot.innerHTML = `<span class="muted">${counted}</span> <button id="foot-more">Load more</button>`;
@@ -734,7 +741,8 @@ function renderTableBody() {
 }
 
 function showTableCount(shown) {
-  const total = state.view.kind === "installed" ? state.listOrder.length : state.total || state.listOrder.length;
+  // With arcade filters, the games that match them are the whole view.
+  const total = state.view.kind === "installed" || arcadeActive() ? state.listOrder.length : state.total || state.listOrder.length;
   const filtered = DETAIL_COLUMNS.some((c) => (state.tableFilters[c.key] ?? "").trim());
   if (state.view.kind !== "installed") $("#view-count").textContent = filtered ? `${shown} of ${total} games` : `${total} games`;
   const clear = $("#grid [data-clear-filters]");
@@ -804,7 +812,8 @@ function cardHtml(r) {
   const job = state.jobs.get(r.id);
   const pct = job && job.total ? Math.round((job.received / job.total) * 100) : 0;
   return `
-  <div class="card" data-id="${r.id}">
+  <div class="card${state.picked.has(r.id) ? " picked" : ""}" data-id="${r.id}">
+    <span class="pick" data-pick title="Select (Ctrl+click, Shift+click for a range)"></span>
     <div class="cover">${src ? `<img loading="lazy" src="${esc(src)}" alt="">` : ""}<span>${src ? "" : esc(r.name)}</span></div>
     ${r.installed || r.versions?.some((v) => v.installed) ? '<span class="badge" title="Downloaded">✓</span>' : ""}
     ${r.versions?.length > 1 ? `<span class="vbadge" title="${esc(r.versions.map((v) => v.fileName).join("\n"))}">${r.versions.length} versions</span>` : ""}
@@ -841,6 +850,11 @@ function cardClick(e) {
     return playGame(Number(play.dataset.play));
   }
   const card = e.target.closest(".card");
+  if (card && card.closest("#grid") && (e.ctrlKey || e.metaKey || e.shiftKey || e.target.closest("[data-pick]"))) {
+    e.preventDefault();
+    return pickClick(card, e.shiftKey);
+  }
+  if (card && state.picked.size) clearPicked();
   if (card) {
     markSelected(card);
     const item = state.items?.get(Number(card.dataset.id));
@@ -978,9 +992,15 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     toggleFullscreen();
   }
+  if (e.ctrlKey && e.key.toLowerCase() === "a" && !e.target.closest("input, textarea, select") && !$("#grid").hidden && !$("#content").hidden && $("#chooser").hidden) {
+    e.preventDefault();
+    for (const c of gridCards()) setPicked(c, true);
+    renderBulkBar();
+  }
   if (e.key === "Escape") {
-    // Esc closes the details first; with nothing open it leaves full screen.
-    if (!$("#detail").hidden) closeDetail();
+    // Esc drops a selection, then closes the details; with nothing open it leaves full screen.
+    if (state.picked.size && $("#chooser").hidden) clearPicked();
+    else if (!$("#detail").hidden) closeDetail();
     else if (state.fullscreen) toggleFullscreen(false);
   }
 });
@@ -1024,7 +1044,8 @@ function activeFilters() {
 }
 function activeFilterCount() {
   return Object.values(state.filters.flags).filter((v) => v === true || v === false).length
-    + Object.values(state.filters.lists).reduce((n, l) => n + l.length, 0);
+    + Object.values(state.filters.lists).reduce((n, l) => n + l.length, 0)
+    + arcadeFilterCount();
 }
 function updateFilterButton() {
   const n = activeFilterCount();
@@ -1076,7 +1097,7 @@ function renderFilterPanel(values) {
   const label = (key, v) => (key === "statuses" ? STATUS_LABELS[v] ?? v : v);
   $("#filter-panel").innerHTML = `
     <div class="fp-head">
-      <b>Filters</b><span class="muted">Applied by your RomM server to this view</span><div class="spacer"></div>
+      <b>Filters</b><span class="muted">Applied by your RomM server to this view${state.view.kind === "platform" ? "; arcade filters below by the launcher" : ""}</span><div class="spacer"></div>
       <button id="fp-clear" ${activeFilterCount() ? "" : "disabled"}>Clear all</button><button id="fp-close" title="Close">✕</button>
     </div>
     <div class="fp-flags">${FLAG_FILTERS.map(([k, l]) => `
@@ -1092,7 +1113,9 @@ function renderFilterPanel(values) {
         ${opts.length > 8 ? '<input type="search" class="fp-search" placeholder="Find…">' : ""}
         <div class="opts">${opts.map((v) => `<label data-v="${esc(String(v).toLowerCase())}"><input type="checkbox" value="${esc(v)}" ${selected.includes(v) ? "checked" : ""}> ${esc(label(k, v))}</label>`).join("")}</div>
       </details>`;
-    }).join("")}</div>`;
+    }).join("")}</div>
+    <div id="fp-arcade"></div>`;
+  loadArcadeSection();
 }
 
 $("#filter-panel").addEventListener("change", (e) => {
@@ -1125,11 +1148,402 @@ $("#filter-panel").addEventListener("click", (e) => {
   if (e.target.id === "fp-close") toggleFilterPanel(false);
   if (e.target.id === "fp-clear") {
     state.filters = { flags: {}, lists: {} };
+    state.arcadeFilters = {};
+    arcade.sel = [];
     filtersChanged();
     toggleFilterPanel(true);
   }
 });
 $("#filter-btn").addEventListener("click", () => toggleFilterPanel());
+
+// ------------------------------------------------------------------ filters (arcade, applied here)
+
+// What MAME's machine list and Arcade Database say about each romset of an arcade platform.
+// RomM does not store these, so the launcher filters: with one set, the view loads every
+// page and keeps the games that match (any value within a filter, every filter).
+state.arcadeFilters = {}; // key -> [values]
+const arcade = { platformId: null, data: null, loading: null, busy: false, sel: [] };
+
+const arcadeActive = () => !!arcade.data?.arcade && Object.keys(state.arcadeFilters).length > 0;
+const arcadeFilterCount = () => Object.values(state.arcadeFilters).reduce((n, l) => n + l.length, 0);
+
+/** The selected values as positions in the platform's value list, one set per filter. */
+function arcadeSelection() {
+  const d = arcade.data;
+  if (!d) return [];
+  const pos = new Map(d.dict.map((k, i) => [k, i]));
+  return Object.entries(state.arcadeFilters).map(([key, values]) => new Set(values.map((v) => pos.get(`${key}\t${v}`)).filter((p) => p !== undefined)));
+}
+
+/** Whether a list item (or one of its versions) has a value of every arcade filter. */
+function passesArcade(item) {
+  const games = arcade.data?.byGame ?? {};
+  const ok = (id) => {
+    const g = games[id];
+    return !!g && arcade.sel.every((sel) => g.some((p) => sel.has(p)));
+  };
+  return ok(item.id) || (item.versions ?? []).some((v) => ok(v.id));
+}
+
+/** Arcade data for the platform in view (once per platform visit). */
+function loadArcade() {
+  const v = state.view;
+  if (v.kind !== "platform") return Promise.resolve(null);
+  if (arcade.platformId === v.id && (arcade.data || arcade.loading)) return arcade.loading ?? Promise.resolve(arcade.data);
+  arcade.platformId = v.id;
+  arcade.loading = api("arcade:facets", v.id, v.slug ?? "", false)
+    .then((d) => {
+      if (arcade.platformId === v.id) arcade.data = d;
+      arcade.sel = arcadeSelection();
+      return d;
+    })
+    .finally(() => { arcade.loading = null; });
+  return arcade.loading;
+}
+
+/** Back to no arcade data (another platform, or new data). */
+function resetArcade(keepFilters) {
+  arcade.platformId = null;
+  arcade.data = null;
+  arcade.sel = [];
+  if (!keepFilters && Object.keys(state.arcadeFilters).length) {
+    state.arcadeFilters = {};
+    updateFilterButton();
+  }
+}
+
+const numericFirst = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+
+/** The values of each arcade filter on this platform, with how many games have them. */
+function arcadeValues(d) {
+  const out = {};
+  d.dict.forEach((k, i) => {
+    const [key, value] = k.split("\t");
+    (out[key] ??= []).push({ value, count: d.counts[i] });
+  });
+  for (const list of Object.values(out)) list.sort((a, b) => numericFirst(a.value, b.value));
+  return out;
+}
+
+function arcadeListHtml(field, values, open) {
+  const selected = state.arcadeFilters[field.key] ?? [];
+  const opts = [...values];
+  for (const v of selected) if (!opts.some((o) => o.value === v)) opts.push({ value: v, count: 0 });
+  if (!opts.length) return "";
+  return `<details data-alist="${field.key}" ${open || selected.length ? "open" : ""}>
+    <summary>${esc(field.label)} <span class="muted">${selected.length ? `(${selected.length} selected)` : `(${opts.length})`}</span></summary>
+    ${opts.length > 8 ? '<input type="search" class="fp-search" placeholder="Find…">' : ""}
+    <div class="opts">${opts.map((o) => `<label data-v="${esc(o.value.toLowerCase())}"><input type="checkbox" data-akey="${field.key}" value="${esc(o.value)}" ${selected.includes(o.value) ? "checked" : ""}> ${esc(o.value)} <span class="muted">${o.count.toLocaleString()}</span></label>`).join("")}</div>
+  </details>`;
+}
+
+function renderArcadeSection() {
+  const box = $("#fp-arcade");
+  if (!box) return;
+  const d = arcade.data;
+  if (!d?.arcade) {
+    box.innerHTML = "";
+    return;
+  }
+  const exes = state.mameExes ?? [];
+  const source = d.index
+    ? `${esc(d.index.source)}, read ${esc(new Date(d.index.built).toLocaleDateString())}`
+    : "no MAME machine list yet";
+  const buildButtons = `${exes.map((x) => `<button data-arcade-exe="${esc(x.id)}" ${arcade.busy ? "disabled" : ""}>${d.index ? "Read again from" : "Read from"} ${esc(x.name)}</button>`).join("")}
+    <button data-arcade-file ${arcade.busy ? "disabled" : ""}>${exes.length ? "Or choose" : "Choose"} a MAME XML / DAT…</button>
+    ${d.adbMissing ? `<button data-arcade-adb ${arcade.busy ? "disabled" : ""} title="Genre, series, languages and player modes. One request at a time, as Arcade Database asks; answers are kept on this PC.">Ask Arcade Database about ${d.adbMissing.toLocaleString()} more sets</button>` : ""}`;
+  const progress = '<div id="t-progress" class="progress" hidden></div>';
+  if (!d.matched) {
+    box.innerHTML = `<div class="fp-arcade-head"><b>Arcade</b></div>
+      <div class="hint">Filters for arcade sets (parent or clone, driver, controls, screen, emulation status…) come from MAME's machine list, read once and kept on this PC. ${exes.length ? "" : "Add MAME in Settings → Emulators to read it from there, or choose a MAME XML or DAT file (e.g. from <code>mame -listxml</code>)."}</div>
+      <div class="fp-arcade-src">${buildButtons}</div>${progress}`;
+    return;
+  }
+  const values = arcadeValues(d);
+  const top = d.fields.filter((f) => f.top);
+  const rest = d.fields.filter((f) => !f.top);
+  const kind = top.find((f) => f.key === "kind");
+  const kindSel = state.arcadeFilters.kind ?? [];
+  const groupSel = rest.reduce((n, f) => n + (state.arcadeFilters[f.key]?.length ?? 0), 0);
+  box.innerHTML = `<div class="fp-arcade-head"><b>Arcade</b><span class="muted">${d.matched.toLocaleString()} of ${d.games.toLocaleString()} games known · filtered by the launcher</span></div>
+    ${d.index ? "" : `<div class="hint">Only Arcade Database's answers so far. MAME's machine list adds the driver, parent or clone, controls, screen and emulation status of every set.</div>
+      <div class="fp-arcade-src" style="margin:0 0 10px">${buildButtons}</div>`}
+    <div class="fp-arcade-top">
+      ${kind && values.kind ? `<div class="fp-kind"><span>${esc(kind.label)}</span>${values.kind.map((o) => `<label><input type="checkbox" data-akey="kind" value="${esc(o.value)}" ${kindSel.includes(o.value) ? "checked" : ""}> ${esc(o.value)} <span class="muted">${o.count.toLocaleString()}</span></label>`).join("")}</div>` : ""}
+      <div class="fp-lists">${top.filter((f) => f.key !== "kind").map((f) => arcadeListHtml(f, values[f.key] ?? [], false)).join("")}</div>
+    </div>
+    <details class="fp-group" ${groupSel ? "open" : ""}>
+      <summary>More arcade filters <span class="muted">${groupSel ? `(${groupSel} selected)` : ""}</span></summary>
+      <div class="fp-lists">${rest.map((f) => arcadeListHtml(f, values[f.key] ?? [], false)).join("")}</div>
+      <div class="fp-arcade-src"><span class="muted">From ${source}${d.adbMissing < d.games ? " and Arcade Database" : ""}.</span> ${d.index ? buildButtons : ""}</div>
+    </details>${progress}`;
+}
+
+async function loadArcadeSection() {
+  const box = $("#fp-arcade");
+  if (!box || state.view.kind !== "platform") return;
+  state.mameExes ??= await api("tools:mameExes").catch(() => []);
+  if (!arcade.data) box.innerHTML = '<div class="muted">Loading arcade data…</div><div id="t-progress" class="progress" hidden></div>';
+  try {
+    await loadArcade();
+    renderArcadeSection();
+  } catch (error) {
+    if ($("#fp-arcade")) $("#fp-arcade").innerHTML = `<div style="color:var(--danger)">Arcade filters: ${esc(error.message)}</div>`;
+  }
+}
+
+/** Build the index or ask Arcade Database, then show the new values. */
+async function arcadeJob(run, done) {
+  arcade.busy = true;
+  renderArcadeSection();
+  try {
+    toast(done(await run()), "ok");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    arcade.busy = false;
+    resetArcade(true);
+    await loadArcadeSection();
+    if (arcadeActive()) reload();
+  }
+}
+
+$("#filter-panel").addEventListener("change", (e) => {
+  const key = e.target.dataset.akey;
+  if (!key) return;
+  const cur = new Set(state.arcadeFilters[key] ?? []);
+  if (e.target.checked) cur.add(e.target.value);
+  else cur.delete(e.target.value);
+  if (cur.size) state.arcadeFilters[key] = [...cur];
+  else delete state.arcadeFilters[key];
+  arcade.sel = arcadeSelection();
+  const box = e.target.closest("details[data-alist]");
+  if (box) $("summary .muted", box).textContent = cur.size ? `(${cur.size} selected)` : `(${$$(".opts label", box).length})`;
+  if ($("#fp-clear")) $("#fp-clear").disabled = activeFilterCount() === 0;
+  filtersChanged();
+});
+$("#filter-panel").addEventListener("click", async (e) => {
+  const exe = e.target.closest("[data-arcade-exe]")?.dataset.arcadeExe;
+  if (exe) return arcadeJob(() => api("arcade:buildFromExe", exe), (r) => `Arcade data: ${r.sets.toLocaleString()} machines read`);
+  if (e.target.closest("[data-arcade-file]")) {
+    const path = await api("tools:pickMameXml");
+    if (path) arcadeJob(() => api("arcade:buildFromFile", path), (r) => `Arcade data: ${r.sets.toLocaleString()} machines read`);
+    return;
+  }
+  if (e.target.closest("[data-arcade-adb]")) {
+    const n = arcade.data?.adbMissing ?? 0;
+    const minutes = Math.max(1, Math.round((n * 0.6) / 60));
+    if (!confirm(`Ask Arcade Database about ${n.toLocaleString()} sets?\n\nOne request at a time, as its author asks: about ${minutes} minute${minutes === 1 ? "" : "s"}. Answers are kept on this PC, so a set is asked about only once. Nothing is changed on your RomM server.`)) return;
+    const platformId = state.view.id;
+    arcadeJob(() => api("arcade:fetchAdb", platformId), (r) => r.stopped ? `Arcade Database: ${r.found} found, then stopped: ${r.stopped}` : `Arcade Database: ${r.found} of ${r.asked} sets found`);
+  }
+});
+
+// ------------------------------------------------------------------ selecting several games
+
+// Ctrl+click picks a game, Shift+click a range, the round box on a cover does the same,
+// Ctrl+A picks every game shown. With games picked, a bar offers changes for all of them.
+state.picked = new Set();
+let pickAnchor = null;
+
+const gridCards = () => $$("#grid .card[data-id]");
+
+function setPicked(card, on) {
+  const id = Number(card.dataset.id);
+  if (on) state.picked.add(id);
+  else state.picked.delete(id);
+  card.classList.toggle("picked", on);
+}
+
+function pickClick(card, range) {
+  const cards = gridCards();
+  if (range && pickAnchor !== null) {
+    const a = cards.findIndex((c) => Number(c.dataset.id) === pickAnchor);
+    const b = cards.indexOf(card);
+    if (a >= 0 && b >= 0) {
+      for (const c of cards.slice(Math.min(a, b), Math.max(a, b) + 1)) setPicked(c, true);
+      return renderBulkBar();
+    }
+  }
+  setPicked(card, !state.picked.has(Number(card.dataset.id)));
+  pickAnchor = Number(card.dataset.id);
+  renderBulkBar();
+}
+
+function clearPicked() {
+  state.picked.clear();
+  pickAnchor = null;
+  for (const c of $$("#grid .card.picked")) c.classList.remove("picked");
+  renderBulkBar();
+}
+
+/** Every RomM id behind the picked cards: a card with versions stands for all of them. */
+function pickedIds() {
+  const ids = new Set();
+  for (const id of state.picked) {
+    ids.add(id);
+    for (const v of state.items.get(id)?.versions ?? []) ids.add(v.id);
+  }
+  return [...ids];
+}
+
+function renderBulkBar() {
+  const bar = $("#bulk-bar");
+  const n = state.picked.size;
+  $("#grid").classList.toggle("picking", n > 0);
+  bar.hidden = n === 0;
+  if (!n) return;
+  const inCollection = state.view.kind === "collection" && !state.view.smart;
+  bar.innerHTML = `<b>${n.toLocaleString()} selected</b>
+    <button data-bulk="emulator" title="The emulator (and core) these games start with">Emulator…</button>
+    <button data-bulk="collection">Add to collection…</button>
+    ${inCollection ? '<button data-bulk="uncollect">Remove from this collection</button>' : ""}
+    <button data-bulk="fav">☆ Favourite</button>
+    <button data-bulk="unfav">Remove from favourites</button>
+    <button data-bulk="download">⭳ Download</button>
+    <button data-bulk="delete" class="danger">Delete downloads</button>
+    <div class="spacer"></div>
+    <button data-bulk="all" title="Ctrl+A">Select all shown</button>
+    <button data-bulk="none" title="Esc">Clear</button>`;
+}
+
+/** The emulator for several games: one emulator (and core), or each platform's own again. */
+async function bulkEmulator(ids) {
+  const emulators = state.config.emulators;
+  if (!emulators.length) return toast("Add an emulator in Settings → Emulators first.", "error");
+  const box = $("#chooser");
+  box.innerHTML = `<div class="box" role="dialog" aria-modal="true">
+    <h2>Emulator for ${state.picked.size.toLocaleString()} games</h2>
+    <div class="msg">Each game starts with this from now on; the platform's setting is not changed.</div>
+    <div class="form" style="padding:4px 20px 0">
+      <label>Emulator</label>
+      <select id="be-emu"><option value="">The platform's emulator (forget the per-game choice)</option>${emulators.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join("")}</select>
+      <label id="be-core-label" hidden>Core</label>
+      <select id="be-core" hidden></select>
+    </div>
+    <div class="foot"><button data-x>Cancel</button><button class="primary" data-ok>Apply</button></div></div>`;
+  box.hidden = false;
+  const fillCores = async () => {
+    const emu = emulators.find((e) => e.id === $("#be-emu").value);
+    const show = !!emu && needsCore(emu);
+    $("#be-core").hidden = $("#be-core-label").hidden = !show;
+    if (!show) return;
+    const cores = await api("emulators:cores", emu.path).catch(() => []);
+    $("#be-core").innerHTML = cores.length
+      ? cores.map((c) => `<option>${esc(c)}</option>`).join("")
+      : '<option value="">No cores installed: download them on RetroArch\'s card</option>';
+  };
+  $("#be-emu").addEventListener("change", fillCores);
+  const choice = await new Promise((resolve) => {
+    const finish = (value) => {
+      box.hidden = true;
+      box.innerHTML = "";
+      document.removeEventListener("keydown", onKey, true);
+      resolve(value);
+    };
+    const ok = () => {
+      const emu = emulators.find((e) => e.id === $("#be-emu").value);
+      if (!emu) return finish({ reset: true });
+      const core = needsCore(emu) ? $("#be-core").value : "";
+      if (needsCore(emu) && !core) return toast("Pick a core first.", "error");
+      finish({ emulatorId: emu.id, ...(core ? { core } : {}) });
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); finish(null); }
+      if (e.key === "Enter" && e.target.tagName !== "SELECT") { e.preventDefault(); ok(); }
+    };
+    document.addEventListener("keydown", onKey, true);
+    box.onclick = (e) => {
+      if (e.target.matches("[data-ok]")) ok();
+      else if (e.target.matches("[data-x]") || e.target === box) finish(null);
+    };
+  });
+  if (!choice) return;
+  await api("games:setEmulator", ids, choice.reset ? null : choice);
+  const name = choice.reset ? "their platform's emulator" : emulators.find((e) => e.id === choice.emulatorId)?.name;
+  toast(`${state.picked.size.toLocaleString()} games now start with ${name}${choice.core ? ` (${choice.core})` : ""}`, "ok");
+  if (state.detailId && ids.includes(state.detailId)) {
+    detailRom = await api("rom:get", state.detailId).catch(() => detailRom);
+    renderDetail();
+  }
+}
+
+/** Download the picked games one after another (the ones not on this PC yet). */
+async function bulkDownload() {
+  const items = [...state.picked].map((id) => state.items.get(id)).filter(Boolean);
+  // A card with versions downloads the version played last, else the one on the card.
+  const todo = [];
+  for (const it of items) {
+    const id = (it.versions?.length > 1 && lastVersionOf(it.versions)) || it.id;
+    const version = it.versions?.find((v) => v.id === id);
+    if (!(version ? version.installed : it.installed)) todo.push(id);
+  }
+  if (!todo.length) return toast("The selected games are already downloaded.", "");
+  toast(`Downloading ${todo.length} game${todo.length === 1 ? "" : "s"}, one at a time…`, "");
+  let ok = 0;
+  for (const id of todo) {
+    try {
+      state.jobs.set(id, { type: "progress", label: "Preparing…", received: 0, total: 0 });
+      await api("game:install", id);
+      ok++;
+    } catch (error) {
+      state.jobs.delete(id);
+      toast(error.message, "error");
+    }
+  }
+  toast(`${ok} of ${todo.length} downloaded`, ok === todo.length ? "ok" : "error");
+}
+
+async function bulkDelete() {
+  const installed = (await api("installed:list").catch(() => [])).map((g) => g.romId ?? g.id);
+  const ids = pickedIds().filter((id) => installed.includes(id));
+  if (!ids.length) return toast("None of the selected games is downloaded.", "");
+  if (!confirm(`Delete the downloaded files of ${ids.length} game${ids.length === 1 ? "" : "s"}? They stay on your RomM server.`)) return;
+  let ok = 0;
+  for (const id of ids) {
+    try {
+      await api("game:uninstall", id);
+      ok++;
+      for (const card of $$(`.card[data-id="${id}"] .badge`)) card.remove();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  }
+  toast(`Deleted the downloads of ${ok} game${ok === 1 ? "" : "s"}`, "ok");
+  if (state.view.kind === "installed") reload();
+}
+
+$("#bulk-bar").addEventListener("click", async (e) => {
+  const act = e.target.closest("[data-bulk]")?.dataset.bulk;
+  if (!act) return;
+  const ids = pickedIds();
+  try {
+    if (act === "none") return clearPicked();
+    if (act === "all") {
+      for (const c of gridCards()) setPicked(c, true);
+      return renderBulkBar();
+    }
+    if (act === "emulator") return await bulkEmulator(ids);
+    if (act === "collection") return void (await addToCollectionFlow(ids, `${state.picked.size.toLocaleString()} games`));
+    if (act === "uncollect") {
+      await api("collections:removeRoms", state.view.id, ids);
+      toast(`Removed ${state.picked.size} games from “${state.view.title}”`, "ok");
+      clearPicked();
+      loadSidebar();
+      return reload();
+    }
+    if (act === "fav" || act === "unfav") {
+      await api("collections:setFavorite", ids, act === "fav");
+      toast(act === "fav" ? `${state.picked.size} games added to favourites` : `${state.picked.size} games removed from favourites`, "ok");
+      if (state.sort === "favorite:first" || state.filters.flags.favorite !== undefined) reload();
+      return;
+    }
+    if (act === "download") return await bulkDownload();
+    if (act === "delete") return await bulkDelete();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+});
 
 // ------------------------------------------------------------------ collections
 
@@ -1168,6 +1582,7 @@ function askText({ title, message = "", placeholder = "", okLabel = "OK", checkb
 
 /** Add a game to one of your collections (or a new one). Resolves true when something changed. */
 async function addToCollectionFlow(romId, romName, alreadyIn = []) {
+  const romIds = Array.isArray(romId) ? romId : [romId];
   let cols;
   try {
     cols = (await api("collections:list")).filter((c) => c.mine && !alreadyIn.includes(c.id));
@@ -1184,9 +1599,9 @@ async function addToCollectionFlow(romId, romName, alreadyIn = []) {
   if (pick === null) return false;
   try {
     if (pick === "__remove") {
-      await api("collections:removeRoms", state.view.id, [romId]);
+      await api("collections:removeRoms", state.view.id, romIds);
       toast(`Removed from “${state.view.title}”`, "ok");
-      $(`.card[data-id="${romId}"]`)?.remove();
+      for (const id of romIds) $(`.card[data-id="${id}"]`)?.remove();
       loadSidebar();
       return true;
     }
@@ -1199,7 +1614,7 @@ async function addToCollectionFlow(romId, romName, alreadyIn = []) {
       id = created.id;
       name = created.name;
     }
-    await api("collections:addRoms", id, [romId]);
+    await api("collections:addRoms", id, romIds);
     toast(`Added to “${name}”`, "ok");
     loadSidebar();
     return true;

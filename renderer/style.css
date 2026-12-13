@@ -347,3 +347,38 @@ table.platforms td .row button { padding: 7px 9px; }
 .dtable tr.filters th { top: 10px; padding: 3px 4px 6px; }
 .dtable tr.filters input { width: 100%; min-width: 60px; padding: 2px 6px; font-size: 12px; font-weight: 400; }
 .dtable tr.filters [data-clear-filters] { font-size: 13px; color: var(--accent-2); cursor: pointer; background: none; border: 0; padding: 0 4px; }
+
+/* picking several games: a round box on each cover, a bar with what to do with them */
+.card .pick {
+  position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; border-radius: 50%; z-index: 2;
+  border: 2px solid #fff; background: #0006; box-shadow: 0 1px 4px #0008; opacity: 0; cursor: pointer; transition: opacity .12s;
+}
+.card:hover .pick, #grid.picking .card .pick { opacity: 1; }
+.card.picked .pick { opacity: 1; background: var(--accent); border-color: var(--accent); }
+.card.picked .pick::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 700; }
+.card.picked .cover { outline: 3px solid var(--accent); }
+.card .vbadge { left: 38px; }
+.dtable tr.card.picked td { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+#bulk-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 22px; border-top: 1px solid var(--line);
+  background: var(--panel); box-shadow: 0 -6px 20px var(--shadow-strong, #0003);
+}
+#bulk-bar button { padding: 5px 12px; }
+
+/* arcade filters (applied by the launcher) under RomM's */
+#fp-arcade:not(:empty) { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fp-arcade-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.fp-arcade-head .muted { font-size: 12px; }
+.fp-arcade-top { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.fp-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13px; }
+.fp-kind > span { font-weight: 600; }
+.fp-kind label { display: flex; align-items: center; gap: 6px; }
+.fp-lists .opts label .muted, .fp-kind .muted { font-size: 11px; margin-left: auto; }
+.fp-kind .muted { margin-left: 2px; }
+.fp-group { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.fp-group > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.fp-group[open] > summary { margin-bottom: 8px; }
+.fp-arcade-src { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
+.fp-arcade-src button { padding: 4px 10px; font-size: 12px; }
+#fp-arcade .hint { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+#fp-arcade .progress { margin: 10px 0 0; }
