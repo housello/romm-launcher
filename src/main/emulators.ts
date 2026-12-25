@@ -43,7 +43,7 @@ export interface Preset {
   /** The download is the executable itself, not an archive. */
   single?: boolean;
   /** Created next to the executable so the emulator keeps its settings in its own folder. */
-  portable?: { file?: string; dir?: string };
+  portable?: { file?: string; dir?: string; /** What `file` holds when created (default: empty). */ content?: string };
   /**
    * Folders holding its saves, for WebDAV sync. `paths` are tried in order (relative
    * to the executable's folder, or %ENV%-prefixed), the first that exists wins;
@@ -92,6 +92,8 @@ const SAVE_FOLDERS: Record<string, Preset["saveFolders"]> = {
     sf("backup", ["backup", "%APPDATA%\\StrikerX3\\Ymir\\backup"]),
     sf("savestates", ["savestates", "%APPDATA%\\StrikerX3\\Ymir\\savestates"], false),
   ],
+  // UDATA: the games' saves. TDATA (downloaded content, title updates) can be large.
+  xbased: [sf("UDATA", ["hdd\\Partition1\\UDATA"]), sf("TDATA", ["hdd\\Partition1\\TDATA"], false), sf("states", ["states"], false)],
   openmsx: [sf("persistent", [docs("openMSX", "persistent")])],
 };
 
@@ -164,6 +166,10 @@ export const PRESETS: Preset[] = [
     website: "https://github.com/ymir-emu/Ymir", source: gh("ymir-emu/Ymir", "^ymir-windows-x86_64-AVX2-v[\\d.]+\\.zip$") },
   { key: "xemu", name: "xemu", exe: "xemu.exe", args: '-full-screen -dvd_path "{rom}"', extractZip: true, platforms: ["xbox"],
     website: "https://xemu.app", source: gh("xemu-project/xemu", "^xemu-[\\d.]+-windows-x86_64\\.zip$") },
+  // Xbox and Sega Chihiro; no BIOS needed. Full screen and portable by default. ui.quit=exit: the game
+  // menu's Quit closes it (back to the launcher) instead of opening its own dashboard.
+  { key: "xbased", name: "xbased", exe: "xbased\\.exe", args: '"{rom}"', extractZip: true, platforms: ["xbox", "chihiro"],
+    website: "https://xbased-emu.com", source: gh("crazyriddler/xbased", "^xbased-[\\d.]+-windows-x64\\.zip$"), portable: { file: "xbased.ini", content: "ui.quit=exit\n" } },
   { key: "xenia", name: "Xenia", exe: "xenia_canary.exe", args: '"{rom}"', extractZip: true, platforms: ["xbox360"],
     website: "https://xenia.jp", source: gh("xenia-canary/xenia-canary-releases", "windows.*\\.zip$"), portable: { file: "portable.txt" } },
   { key: "mame", name: "MAME", exe: "mame.exe", args: '{romName} -rompath "{romDir}"', extractZip: false, platforms: ["arcade", "mame"],

@@ -265,7 +265,7 @@ export async function installEmulator(key: string, libraryPlatforms: string[], o
 
     const exe = await findExe(target, preset.exe);
     if (!exe) throw new ManagerError(`${preset.name} was unpacked to ${target}, but its executable was not found there.`);
-    if (preset.portable?.file && !existsSync(join(target, preset.portable.file))) await writeFile(join(target, preset.portable.file), "");
+    if (preset.portable?.file && !existsSync(join(target, preset.portable.file))) await writeFile(join(target, preset.portable.file), preset.portable.content ?? "");
     if (preset.portable?.dir) await mkdir(join(target, preset.portable.dir), { recursive: true });
 
     const managed = { key, version: release.version, assetKey: release.assetKey, installedAt: Date.now(), ...(adoptedDir ? { dir: adoptedDir } : {}) };

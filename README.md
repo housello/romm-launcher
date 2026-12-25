@@ -63,7 +63,7 @@ Build `release/RomM-Launcher.exe` with `npm run package`. `npm run release` also
 1. **Settings → Server**: URL, username/password (HTTP Basic) or a RomM client/API token. *Save & test.*
    The RomM account the launcher signs in with is shown at the right of the menu bar.
 2. **Settings → Emulators**: add one from a preset (RetroArch, Dolphin, PCSX2, DuckStation, PPSSPP,
-   RPCS3, Cemu, Ryujinx, Azahar, melonDS, mGBA, Flycast, Ymir, xemu, Xenia, MAME, DOSBox, Custom),
+   RPCS3, Cemu, Ryujinx, Azahar, melonDS, mGBA, Flycast, Ymir, xemu, xbased, Xenia, MAME, DOSBox, Custom),
    or click **Detect RetroArch**. Adding a preset automatically maps it to the platforms it
    usually runs (only those with no emulator yet).
 3. **Settings → Platforms**: choose the emulator per platform, the libretro core
@@ -77,7 +77,7 @@ whether to **download** it or to **use one already on this PC** (pick its execut
 can download, from their official releases: RetroArch, Dolphin, PCSX2, DuckStation, PPSSPP,
 RPCS3, shadPS4, Vita3K, Cemu, Ryujinx (Ryubing), Azahar, melonDS, DeSmuME, mGBA, SameBoy, SkyEmu,
 Gearboy, gopher64, Snes9x, bsnes, Mesen, ares, BizHawk, Gearsystem, Geargrafx, Stella, openMSX,
-Flycast, Ymir, xemu, Xenia Canary, MAME, Supermodel, FinalBurn Neo, DOSBox Staging and DOSBox-X.
+Flycast, Ymir, xemu, xbased, Xenia Canary, MAME, Supermodel, FinalBurn Neo, DOSBox Staging and DOSBox-X.
 
 **Nightly and preview builds** are listed as separate emulators, right after the stable one, and
 install into their own folder (`emulators\retroarch-nightly\`…), so both can be used side by side:
@@ -97,6 +97,11 @@ yourself that has such a channel offers both: **Update with releases** or **Upda
   at the game's own `bup-int.bin` in the save folder, and puts your Ymir setting back when it closes.
   That file is the same 32 KB image RetroArch's Saturn cores keep as `.srm`. With WebDAV or local sync,
   Ymir's `state` and `backup` folders are synced as they are.
+- **xbased** (Xbox and Sega Chihiro) needs no BIOS or hard disk image, and keeps everything in its own
+  folder. A copy the launcher downloads is set so that **Quit** in a game closes it and returns to the
+  launcher; for one you already have, set *Settings › Interface › Quit from a game* in xbased. Its saves
+  (`hdd\Partition1\UDATA`) sync with WebDAV or a local folder, not with RomM; a few games lock their
+  saves to the console, so those may not load on another PC.
 - Its card shows the installed version, **Open folder**, and **Update** once a newer one is known.
   An update unpacks over the old version, so settings and saves in its folder stay; settings
   files already there (`.ini`, `.cfg`, `.conf`) are not replaced by the release's defaults. Close
